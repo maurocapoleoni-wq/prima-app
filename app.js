@@ -125,6 +125,8 @@ function formatData(iso) {
 // items: [{ id, title, channel, thumb, date?, isNew?, nota?, fonte? }] (nota: testo in più sotto il titolo)
 // fonte: 'podcast' per gli episodi di podcast (bordo verde), altrimenti YouTube (bordo rosso)
 // opzioni.onRimuovi(video): se presente, ogni video ha una ✕ per toglierlo dall'elenco
+// opzioni.tutti: l'elenco completo (tutte le pagine), per passare al video dopo con il dito
+let elencoPlayer = [];
 function mostraVideo(ul, items, opzioni = {}) {
   ul.innerHTML = '';
   for (const v of items) {
@@ -162,7 +164,7 @@ function mostraVideo(ul, items, opzioni = {}) {
       });
       li.append(x);
     }
-    li.addEventListener('click', () => apriVideo(v.id, v.title, v));
+    li.addEventListener('click', () => { elencoPlayer = opzioni.tutti || items; apriVideo(v.id, v.title, v); });
     ul.append(li);
   }
 }
@@ -258,7 +260,7 @@ async function caricaPaginaRicerca(i) {
 
 function mostraPaginaRicerca() {
   const items = ricerca.pagine[ricerca.idx];
-  mostraVideo($('results'), items);
+  mostraVideo($('results'), items, { tutti: ricerca.pagine.flat() });
   const cosa = ricerca.fonte === 'podcast' ? 'Episodi di podcast' : 'Video su YouTube';
   setStatus(items.length ? `${cosa} per «${ricerca.query}»`
     : (ricerca.fonte === 'podcast' ? 'Nessun episodio trovato.' : 'Nessun video trovato.'));
@@ -287,6 +289,7 @@ $('pager-cerca').querySelector('.prev').addEventListener('click', () => {
 // Video in riproduzione: { id, title, channel?, thumb?, date? } (usato da "Mi piace")
 let videoCorrente = null;
 let tempoVideo = 0; // secondo attuale del video, comunicato dal player
+let statoPlayer = -1; // 1 = in riproduzione, 2 = in pausa (comunicato dal player)
 
 // enablejsapi=1: l'app può parlare con il player (pausa, secondo attuale)
 // hl=it / cc_lang_pref=it: menu e sottotitoli del player in italiano
@@ -314,6 +317,7 @@ window.addEventListener('message', (e) => {
     if (!/(^|\.)youtube\.com$/.test(new URL(e.origin).hostname)) return;
     const d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
     if (typeof d?.info?.currentTime === 'number') tempoVideo = d.info.currentTime;
+    if (typeof d?.info?.playerState === 'number') statoPlayer = d.info.playerState;
   } catch { /* messaggio non nostro */ }
 });
 
@@ -379,7 +383,8 @@ $('btn-seg-azzera').addEventListener('click', () => {
 
 // video.usaSegmento = true quando il video è aperto dalla scheda "Mi piace";
 // video.segmento = { inizio, fine } quando arriva da un link condiviso
-function apriVideo(id, titolo, video) {
+// sostituisci = true quando si passa a un altro video con il dito (il tasto Indietro torna all'elenco)
+function apriVideo(id, titolo, video, sostituisci = false) {
   videoCorrente = video || { id, title: titolo };
   document.dispatchEvent(new CustomEvent('videoaperto'));
   $('player-title').textContent = titolo;
@@ -392,11 +397,13 @@ function apriVideo(id, titolo, video) {
     apriPodcast(video, seg);
     aggiornaSegmento(seg ? 'Riproduco il segmento: ' + testoSegmento(seg) : '');
     show('player');
-    history.pushState({ v: 'player' }, '');
+    if (sostituisci) history.replaceState({ v: 'player' }, '');
+    else history.pushState({ v: 'player' }, '');
     return;
   }
   fermaAudio();
   tempoVideo = seg?.inizio || 0;
+  statoPlayer = -1;
   $('yt-frame').src = urlPlayer(id, seg);
   aggiornaSegmento(seg ? 'Riproduco il segmento: ' + testoSegmento(seg) : '');
   $('open-yt').href = linkAppYouTube(id);
@@ -404,7 +411,8 @@ function apriVideo(id, titolo, video) {
   $('open-yt').target = /Android/i.test(navigator.userAgent) ? '_self' : '_blank';
   impostaFormato(16, 9);
   show('player');
-  history.pushState({ v: 'player' }, '');
+  if (sostituisci) history.replaceState({ v: 'player' }, '');
+  else history.pushState({ v: 'player' }, '');
   formatoVideo(id);
 }
 
@@ -537,6 +545,50 @@ $('open-yt').addEventListener('click', () => {
   // Pausa il video nell'app, così non continua a suonare mentre guardi sulla TV
   comandoPlayer('pauseVideo');
 });
+
+// ---------- Video successivo / precedente con il dito ----------
+// Dito da destra a sinistra = video dopo; da sinistra a destra = video prima.
+// Il gesto si fa su una zona trasparente sopra il video; la striscia in basso resta
+// libera per i comandi di YouTube. Un tocco semplice mette in pausa o fa ripartire.
+function videoVicino(passo) {
+  if (!videoCorrente) return;
+  const i = elencoPlayer.findIndex((v) => v.id === videoCorrente.id);
+  const v = i < 0 ? null : elencoPlayer[i + passo];
+  if (!v) {
+    avvisoScorri(i < 0 ? 'Nessun elenco da scorrere' : passo > 0 ? 'Era l’ultimo video dell’elenco' : 'È il primo video dell’elenco');
+    return;
+  }
+  apriVideo(v.id, v.title, v, true);
+  avvisoScorri((passo > 0 ? '▶ ' : '◀ ') + (i + passo + 1) + ' di ' + elencoPlayer.length);
+}
+
+let timerAvviso = null;
+function avvisoScorri(testo) {
+  const el = $('avviso-scorri');
+  el.textContent = testo;
+  el.classList.add('visibile');
+  clearTimeout(timerAvviso);
+  timerAvviso = setTimeout(() => el.classList.remove('visibile'), 1500);
+}
+
+function gestoScorri(el, alTocco) {
+  let x0 = 0, y0 = 0, t0 = 0;
+  el.addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); });
+  el.addEventListener('pointerup', (e) => {
+    const dx = e.clientX - x0, dy = e.clientY - y0;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy) && Date.now() - t0 < 1000) {
+      videoVicino(dx < 0 ? 1 : -1);
+    } else if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && alTocco) {
+      alTocco();
+    }
+  });
+}
+
+gestoScorri($('zona-scorri'), () => {
+  comandoPlayer(statoPlayer === 1 ? 'pauseVideo' : 'playVideo');
+  statoPlayer = statoPlayer === 1 ? 2 : 1; // il player poi conferma lo stato vero
+});
+gestoScorri($('podcast-cover'), null);
 
 function chiudiVideo() {
   $('yt-frame').src = 'about:blank';

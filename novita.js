@@ -188,7 +188,7 @@ function creaElenco(ulId, pagerId) {
   const mostra = () => {
     const totale = Math.ceil(st.items.length / NUM_RISULTATI);
     const da = st.idx * NUM_RISULTATI;
-    mostraVideo($(ulId), st.items.slice(da, da + NUM_RISULTATI));
+    mostraVideo($(ulId), st.items.slice(da, da + NUM_RISULTATI), { tutti: st.items });
     aggiornaPager(pager, `${st.idx + 1} di ${totale}`, st.idx > 0, st.idx + 1 < totale, totale > 0);
   };
   pager.querySelector('.next').addEventListener('click', () => { st.idx++; mostra(); });
