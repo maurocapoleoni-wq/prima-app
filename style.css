@@ -415,15 +415,3 @@ body {
   font-size: 1rem;
 }
 .hint { color: var(--muted); font-size: 0.85rem; }
-
-/* Scorrere sul video per passare al successivo/precedente.
-   La striscia in basso (comandi di YouTube) resta libera. */
-.zona-scorri { position: absolute; left: 0; right: 0; top: 0; bottom: 56px; z-index: 2; touch-action: pan-y; }
-.avviso-scorri {
-  position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%);
-  z-index: 3; padding: 8px 16px; border-radius: 20px;
-  background: rgba(0,0,0,.75); color: #fff; font-weight: 600; font-size: 15px;
-  opacity: 0; transition: opacity .25s; pointer-events: none; white-space: nowrap;
-}
-.avviso-scorri.visibile { opacity: 1; }
-#podcast-cover { touch-action: pan-y; }

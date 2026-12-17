@@ -56,14 +56,12 @@ function mostraSalvati() {
   const da = paginaSalvati * NUM_RISULTATI;
   // da qui il video si apre con il suo segmento (inizio/fine segnati nel player)
   const segmenti = leggiSegmenti();
-  const tutti = video.map((v) => ({
+  const pagina = video.slice(da, da + NUM_RISULTATI).map((v) => ({
     ...v,
     usaSegmento: true,
     nota: segmenti[v.id] ? '⏱ ' + testoSegmento(segmenti[v.id]) : '',
   }));
-  const pagina = tutti.slice(da, da + NUM_RISULTATI);
   mostraVideo($('results-salvati'), pagina, {
-    tutti,
     onRimuovi: (v) => {
       if (confirm(`Togliere "${v.title}" da questa lista?`)) rimuoviSalvato(listaSalvatiAttiva, v.id);
     },
